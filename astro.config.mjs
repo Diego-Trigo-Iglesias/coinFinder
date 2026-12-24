@@ -41,8 +41,13 @@ export default defineConfig({
       rollupOptions: {
         external: ['better-sqlite3'],
         output: {
-          manualChunks: {
-            'vendor': ['react', 'react-dom']
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor',
+                test: /node_modules[\\/](react|react-dom)([\\/]|$)/
+              }
+            ]
           }
         }
       }
