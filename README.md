@@ -12,17 +12,16 @@ Tecnologías y versiones clave
 -----------------------------
 Estos son los paquetes principales instalados en el proyecto (valores reales extraídos del repositorio):
 
-- **Node.js:** >= 18 (recomendado)
+- **Node.js:** >= 22.23.4 (requerido por Astro)
 - **pnpm:** lockfile v9 (recomendado pnpm >= 9)
-- **Astro:** 5.17.3
+- **Astro:** 7.5.3
 - **React / React DOM:** 19.2.4
-- **@astrojs/react:** 4.4.2
-- **@astrojs/vercel:** 8.2.11
-- **TypeScript (dev, indirect):** 5.9.3
-- **Tailwind CSS:** 4.1.18
-- **Sharp (procesamiento de imágenes):** 0.34.5
-- **@libsql/client:** 0.17.0
-- **@clerk/astro:** 2.17.4
+- **@astrojs/react:** 7.1.9
+- **@astrojs/vercel:** 11.0.22
+- **Tailwind CSS:** 4.3.5
+- **Sharp (procesamiento de imágenes):** 0.35.5
+- **@libsql/client:** 0.18.0
+- **@clerk/astro:** 4.1.45
 
 Arquitectura (alto nivel)
 -------------------------

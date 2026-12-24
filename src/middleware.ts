@@ -1,4 +1,4 @@
-import { clerkMiddleware, createRouteMatcher } from '@clerk/astro/server';
+import { clerkMiddleware } from '@clerk/astro/server';
 
 // Prefer the runtime key; fallback to the Vite key baked at build time.
 const publishableKey =
@@ -10,15 +10,20 @@ if (!publishableKey) {
 }
 
 // Rutas públicas: login/registro y estáticos
-const isPublicRoute = createRouteMatcher([
+const exactPublicRoutes = new Set([
   '/auth',
   '/sign-in',
   '/sign-up',
-  '/favicon(.*)',
   '/manifest.json',
-  '/assets/(.*)',
   '/robots.txt'
 ]);
+
+const isPublicRoute = (request: Request) => {
+  const { pathname } = new URL(request.url);
+  return exactPublicRoutes.has(pathname) ||
+    pathname.startsWith('/favicon') ||
+    pathname.startsWith('/assets/');
+};
 
 // Proteger todo lo demás
 export const onRequest = clerkMiddleware(
