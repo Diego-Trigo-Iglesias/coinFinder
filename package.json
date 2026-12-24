@@ -14,14 +14,14 @@
   "dependencies": {
     "@astrojs/react": "^7.1.9",
     "@astrojs/vercel": "^11.0.22",
-    "@clerk/astro": "^4.1.22",
-    "@libsql/client": "^0.17.0",
-    "@lucide/astro": "^1.73.0",
+    "@clerk/astro": "~4.1.28",
+    "@libsql/client": "^0.18.0",
+    "@lucide/astro": "^1.76.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "astro": "^7.4.12",
-    "lucide-react": "^1.72.0",
+    "astro": "^7.4.13",
+    "lucide-react": "^1.76.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "serve": "^14.2.8",
@@ -29,6 +29,6 @@
     "tailwindcss": "^4.1.18"
   },
   "devDependencies": {
-    "terser": "^5.46.0"
+    "terser": "^5.51.4"
   }
 }
