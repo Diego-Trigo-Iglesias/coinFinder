@@ -6,7 +6,8 @@ import { CoinService } from "../core/services/CoinService";
 import { ImageService } from "../core/services/ImageService";
 import { AnalysisService } from "../core/services/AnalysisService";
 import { ComparisonService } from "../core/services/ComparisonService";
-import { CACHE_CONFIG } from "../config/constants";
+import { RateLimiter } from "../utils/RateLimiter";
+import { CACHE_CONFIG, UPLOAD_CONFIG } from "../config/constants";
 import type { Coin } from "../core/domain/models/Coin";
 
 /**
@@ -18,6 +19,7 @@ class Container {
   private _database?: any;
   private _cache?: InMemoryCache<Coin[]>;
   private _predictionCache?: InMemoryCache<any>;
+  private _analysisLimiter?: RateLimiter;
   private _coinRepository?: CoinRepository;
   private _coinService?: CoinService;
   private _imageService?: ImageService;
@@ -69,6 +71,16 @@ class Container {
       this._predictionCache = new InMemoryCache<any>(CACHE_CONFIG.TTL_MS);
     }
     return this._predictionCache;
+  }
+
+  get analysisLimiter(): RateLimiter {
+    if (!this._analysisLimiter) {
+      this._analysisLimiter = new RateLimiter(
+        UPLOAD_CONFIG.RATE_LIMIT_IMAGES,
+        UPLOAD_CONFIG.RATE_LIMIT_WINDOW_MS,
+      );
+    }
+    return this._analysisLimiter;
   }
 
   get coinRepository(): CoinRepository {

@@ -1,7 +1,9 @@
 import type { APIRoute } from 'astro';
 import type { CreateCoinData } from '../../core/domain/models/Coin';
 import { handleApiError } from '../../utils/errors/errorHandler';
-import { ValidationError } from '../../utils/errors/AppError';
+import { PayloadTooLargeError, ValidationError } from '../../utils/errors/AppError';
+import { readJsonObject, validateOptionalText } from '../../utils/validation/CoinValidator';
+import { UPLOAD_CONFIG } from '../../config/constants';
 import { logger } from '../../utils/logger/Logger';
 
 export const prerender = false;
@@ -13,33 +15,35 @@ export const POST: APIRoute = async ({ request }) => {
   try {
     // Import dinámico para evitar problemas con better-sqlite3 en ESM
     const { container } = await import('../../config/container');
-    const body = await request.json();
-    const { imageData, hash, title, description, aiInfo } = body;
+    const { imageData, title, description, aiInfo } = await readJsonObject(request);
 
-    // Validar campos requeridos
-    if (!imageData || !hash) {
-      throw new ValidationError('Image data and hash are required', {
-        hasImageData: !!imageData,
-        hasHash: !!hash
-      });
+    if (typeof imageData !== 'string' || !imageData) {
+      throw new ValidationError('Falta la imagen de la moneda');
     }
 
-    // Analizar datos de imagen
     const base64String = imageData.includes(',') ? imageData.split(',')[1] : imageData;
-    const imageBuffer = Buffer.from(base64String, 'base64');
+    const receivedImage = Buffer.from(base64String, 'base64');
+    if (receivedImage.length > UPLOAD_CONFIG.MAX_STORED_IMAGE_BYTES) {
+      throw new PayloadTooLargeError('La imagen es demasiado grande');
+    }
+
+    // La imagen y el hash los decide el servidor, no el cliente
+    const imageService = container.imageService;
+    const imageBuffer = await imageService.ensureStorable(receivedImage);
+    const hash = await imageService.computeHash(imageBuffer);
 
     // Preparar datos de moneda
     const coinData: CreateCoinData = {
-      name: title || 'Moneda',
-      description: description || '',
+      name: validateOptionalText(title, 'title') || 'Moneda',
+      description: typeof description === 'string' ? description : '',
       hash,
-      year: aiInfo?.year,
-      coinType: aiInfo?.coinType,
-      mint: aiInfo?.mint,
-      approximateValue: aiInfo?.value,
+      year: validateOptionalText(aiInfo?.year, 'year'),
+      coinType: validateOptionalText(aiInfo?.coinType, 'coinType'),
+      mint: validateOptionalText(aiInfo?.mint, 'mint'),
+      approximateValue: validateOptionalText(aiInfo?.value, 'value'),
       rarity: aiInfo?.rarity || 1,
-      country: aiInfo?.country,
-      denomination: aiInfo?.denomination
+      country: validateOptionalText(aiInfo?.country, 'country'),
+      denomination: validateOptionalText(aiInfo?.denomination, 'denomination')
     };
 
     // Guardar moneda

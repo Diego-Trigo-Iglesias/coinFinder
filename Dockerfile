@@ -2,16 +2,16 @@ FROM node:26-alpine
 
 WORKDIR /app
 
-COPY package*.json ./
-# Use npm install instead of npm ci because lockfile may be out of sync
-# (ensures updated `serve` dependency from package.json is installed)
-RUN npm install
+RUN npm install -g pnpm@10
+
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-RUN npm run build
+RUN pnpm build
 
 EXPOSE 4321
 
-# Serve the built static output using the `serve` script (works with adapters)
-CMD ["npm", "run", "serve:static"]
+# Solo sirve los estáticos de dist: el adaptador es el de Vercel (ver README)
+CMD ["pnpm", "serve:static"]

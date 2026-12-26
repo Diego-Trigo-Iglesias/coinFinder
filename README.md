@@ -1,100 +1,62 @@
-# coinFinder
+# CoinFinder
 
-Descripción
------------
-`coinFinder` es una aplicación web para subir, analizar y gestionar imágenes de monedas. Está diseñada como una SPA/SSR ligera con enfoque modular: separa la lógica de dominio (servicios) de los adaptadores de infraestructura (DB, cache, almacenamiento de imágenes). Está pensada para prototipos rápidos y despliegues serverless en Vercel.
+Aplicación web para fotografiar monedas, identificarlas con IA y guardarlas en una colección. Avisa si la foto se parece a una moneda que ya está guardada.
 
-Estado del repositorio
-----------------------
-- Versión del proyecto: `0.0.1`
+**Producción:** https://coin-finder-neon.vercel.app (requiere iniciar sesión)
 
-Tecnologías y versiones clave
------------------------------
-Estos son los paquetes principales instalados en el proyecto (valores reales extraídos del repositorio):
+## Cómo funciona
 
-- **Node.js:** >= 22.23.4 (requerido por Astro)
-- **pnpm:** lockfile v9 (recomendado pnpm >= 9)
-- **Astro:** 7.5.3
-- **React / React DOM:** 19.2.4
-- **@astrojs/react:** 7.1.9
-- **@astrojs/vercel:** 11.0.22
-- **Tailwind CSS:** 4.3.5
-- **Sharp (procesamiento de imágenes):** 0.35.5
-- **@libsql/client:** 0.18.0
-- **@clerk/astro:** 4.1.45
+1. Subes hasta 10 fotos o las haces con la cámara.
+2. El servidor calcula un hash perceptual (dHash de 64 bits) de cada una y descarta las repetidas del lote.
+3. Gemini u OpenAI propone tipo, año, país, denominación, ceca y rareza.
+4. Se compara con la colección por parecido visual y datos, y decides si guardarla.
 
-Arquitectura (alto nivel)
--------------------------
-- `src/core`: modelos y servicios de dominio (CoinService, AnalysisService, ComparisonService, ImageService).
-- `src/infrastructure`: adaptadores (DB: `SqliteDatabase` / `LibsqlDatabase`, cache: `InMemoryCache`).
-- `src/pages/api`: endpoints serverless para carga, guardado y recuperación de imágenes/metadatos.
+La colección es común: cualquier usuario con sesión ve y edita todas las monedas.
 
-Requisitos
-----------
-- Node.js >= 18
-- pnpm (recomendado) o npm
-- Variables de entorno para proveedores externos (ver sección siguiente)
+## Tecnologías
 
-Variables de entorno (mínimas)
------------------------------
-- `DATABASE_URL` — URL de conexión a la base de datos (Turso/LibSQL/SQLite según entorno)
-- `VERCEL_TOKEN` — token para despliegues (opcional, si usas Vercel CLI)
-- `OPENAI_API_KEY` / `GEMINI_API_KEY` — keys para análisis/visión (si aplicas)
-- `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` — claves para autenticación con Clerk
-- `NODE_ENV` — `development` | `production`
+Astro (SSR) con adaptador de Vercel, Tailwind CSS, Clerk para el inicio de sesión, Turso/libSQL como base de datos y Sharp para las imágenes.
 
-Instalación y ejecución local
------------------------------
-Instala dependencias y ejecuta en modo desarrollo:
+## Desarrollo
+
+Necesitas Node.js 24 (Astro exige 22.23.4 o superior) y pnpm 10.
 
 ```bash
 pnpm install
-pnpm dev
+cp .env.example .env   # y rellena los valores
+pnpm dev               # http://localhost:4321
 ```
 
-Construcción y previsualización de producción:
+| Variable | Uso |
+| --- | --- |
+| `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Obligatorias. Autenticación con Clerk |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Obligatorias en producción (`VERCEL` o `NODE_ENV=production`), y la URL debe ser remota. En local se usa SQLite en `coins.db` |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Análisis con Gemini. Indica un modelo vigente con visión |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Alternativa si no hay clave de Gemini (por defecto `gpt-4o`) |
 
-```bash
-pnpm build
-pnpm preview
+Sin clave de IA la aplicación funciona, pero guarda las monedas sin identificar.
+
+| Comando | Qué hace |
+| --- | --- |
+| `pnpm dev` | Servidor de desarrollo |
+| `pnpm check` | Comprobación de tipos |
+| `pnpm test` | Tests con Vitest (usan su propia base de datos) |
+| `pnpm build` | Compila para Vercel |
+
+## Estructura
+
+```
+src/
+├── config/          # Constantes y contenedor de dependencias
+├── core/            # Modelos, repositorio y servicios (imagen, análisis, comparación)
+├── infrastructure/  # Base de datos y caché
+├── middleware.ts    # Todo exige sesión salvo utils/publicRoutes.ts
+└── pages/           # Páginas y endpoints de /api
+tests/               # Tests de comparación, rutas y API
 ```
 
-Servir el build estático (opcional):
+## Despliegue
 
-```bash
-pnpm run serve:static
-```
+Vercel despliega `master` y usa pnpm (`pnpm-lock.yaml` tiene prioridad sobre `package-lock.json`). Si cambias dependencias, actualiza los dos ficheros.
 
-Rutas y endpoints importantes
------------------------------
-- `src/pages/api/upload.ts` — subida y procesamiento inicial de imágenes
-- `src/pages/api/save-coin.ts` — guardado de metadatos de moneda en DB
-- `src/pages/api/coins-paginated.ts` — listado paginado de monedas
-- `src/pages/api/coin-image/[id].ts` — entrega de imágenes de moneda
-- Páginas públicas/UX: `index.astro`, `upload.astro`, `collection.astro`, `history.astro`, `coin-detail/[id].astro`
-
-Despliegue
----------
-Recomendado: desplegar en Vercel con integración git.
-
-Configuración mínima en Vercel:
-- Framework Preset: `Astro`
-- Build Command: `pnpm build`
-- Output Directory: `dist`
-
-Variables de entorno: añade las keys listadas arriba en el dashboard de Vercel (Production / Preview / Development según corresponda).
-
-Seguridad y buenas prácticas
----------------------------
-- No subas `.env` o archivos con secretos al repositorio. Añadelos a `.gitignore`.
-- Rota las claves si crees que se expusieron accidentalmente.
-- Limita permisos de las cuentas de servicio usadas para análisis (OpenAI/Gemini) y la DB.
-
-Estructura del proyecto (resumen)
---------------------------------
-- `src/components` — UI components (React + Astro)
-- `src/core/domain/models` — modelos de dominio (`Coin`, `Analysis`, `Upload`)
-- `src/core/services` — servicios que implementan la lógica de negocio
-- `src/infrastructure/database` — adaptadores DB (`SqliteDatabase`, `LibsqlDatabase`)
-- `src/pages` — rutas y endpoints (páginas + API)
-
+El `Dockerfile` compila el proyecto, pero no sirve la aplicación completa: el adaptador es el de Vercel. Para ejecutarla en un contenedor habría que cambiarlo por `@astrojs/node`.

@@ -5,8 +5,23 @@ import type {
 } from "../domain/models/Coin";
 import type { IDatabase } from "../../infrastructure/database/SqliteDatabase";
 import type { ICache } from "../../infrastructure/cache/InMemoryCache";
-import { DatabaseError } from "../../utils/errors/AppError";
+import { ConflictError, DatabaseError } from "../../utils/errors/AppError";
 import { logger } from "../../utils/logger/Logger";
+
+export const DUPLICATE_COIN_MESSAGE = "Esta foto ya está en la colección";
+
+// Campos editables y su columna: el UPDATE solo se construye a partir de esta lista
+const UPDATABLE_COLUMNS = {
+  name: "name",
+  description: "description",
+  year: "year",
+  coinType: "coin_type",
+  mint: "mint",
+  approximateValue: "approximate_value",
+  rarity: "rarity",
+  country: "country",
+  denomination: "denomination",
+} as const satisfies Record<keyof UpdateCoinData, string>;
 
 /**
  * Interfaz de repositorio para acceso a datos de monedas
@@ -62,7 +77,8 @@ export class CoinRepository implements ICoinRepository {
 
       this.invalidateCache();
 
-      const id = result.lastInsertRowid as number;
+      // libsql devuelve un bigint, que JSON.stringify no admite
+      const id = Number(result.lastInsertRowid);
       logger.info("Moneda creada", { id, hash: coinData.hash });
 
       return {
@@ -71,6 +87,9 @@ export class CoinRepository implements ICoinRepository {
         dateAdded: new Date(),
       };
     } catch (error) {
+      if (/UNIQUE constraint failed: coins\.hash/.test(String(error))) {
+        throw new ConflictError(DUPLICATE_COIN_MESSAGE);
+      }
       logger.error("No se pudo crear moneda", { error, coinData });
       throw new DatabaseError("Failed to create coin", error);
     }
@@ -130,25 +149,25 @@ export class CoinRepository implements ICoinRepository {
     }
   }
 
+  // Actualiza solo los campos presentes; una cadena vacía deja la columna a NULL
   async update(id: number, data: UpdateCoinData): Promise<boolean> {
+    const fields = (
+      Object.keys(UPDATABLE_COLUMNS) as (keyof UpdateCoinData)[]
+    ).filter((field) => data[field] !== undefined);
+    if (fields.length === 0) return false;
+
     try {
-      const stmt = await this.db.prepare(`
-        UPDATE coins 
-        SET name = ?, description = ?, year = ?, coin_type = ?, mint = ?, 
-            approximate_value = ?, rarity = ?, country = ?, denomination = ?
-        WHERE id = ?
-      `);
+      const assignments = fields.map(
+        (field) => `${UPDATABLE_COLUMNS[field]} = ?`,
+      );
+      const stmt = await this.db.prepare(
+        `UPDATE coins SET ${assignments.join(", ")} WHERE id = ?`,
+      );
 
       const result = await stmt.runAsync(
-        data.name,
-        data.description,
-        data.year || null,
-        data.coinType || null,
-        data.mint || null,
-        data.approximateValue || null,
-        data.rarity,
-        data.country || null,
-        data.denomination || null,
+        ...fields.map((field) =>
+          field === "description" ? data[field] : data[field] || null,
+        ),
         id,
       );
 

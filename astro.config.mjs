@@ -5,6 +5,13 @@ import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 import clerk from '@clerk/astro';
 
+// En desarrollo Astro no pasa .env a process.env, de donde lee src/config
+try {
+  process.loadEnvFile();
+} catch {
+  // Sin .env (Vercel, CI): las variables ya están en el entorno
+}
+
 export default defineConfig({
   adapter: vercel(),
 
