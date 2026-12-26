@@ -1,7 +1,7 @@
-import sharp from "sharp";
+import sharp, { type Metadata } from "sharp";
 
-import { IMAGE_CONFIG } from "../../config/constants";
-import { ProcessingError } from "../../utils/errors/AppError";
+import { IMAGE_CONFIG, UPLOAD_CONFIG } from "../../config/constants";
+import { ProcessingError, ValidationError } from "../../utils/errors/AppError";
 import { logger } from "../../utils/logger/Logger";
 
 // Servicio para operaciones de procesamiento de imágenes
@@ -64,11 +64,52 @@ export class ImageService {
     }
   }
 
-  // Procesar y redimensionar imagen para almacenamiento
-  async processForStorage(buffer: ArrayBuffer): Promise<Buffer> {
-    try {
-      const buf = Buffer.from(buffer);
+  // Comprobar por su contenido que el archivo es una imagen admitida
+  async validateImage(buffer: Buffer): Promise<Metadata> {
+    const metadata = await sharp(buffer)
+      .metadata()
+      .catch(() => null);
+    const formats: readonly string[] = UPLOAD_CONFIG.ALLOWED_FORMATS;
 
+    if (!metadata?.format || !formats.includes(metadata.format)) {
+      throw new ValidationError("El archivo no es una imagen admitida");
+    }
+
+    return metadata;
+  }
+
+  /**
+   * Preparar la imagen que llega a /api/save-coin. Si ya es la copia que generó
+   * /api/upload se conserva tal cual, para que el hash no cambie al recomprimir.
+   */
+  async ensureStorable(buffer: Buffer): Promise<Buffer> {
+    const { format, width = 0, height = 0 } = await this.validateImage(buffer);
+    const isStorageCopy =
+      format === "jpeg" &&
+      Math.max(width, height) <= IMAGE_CONFIG.STORAGE_SIZE;
+
+    return isStorageCopy ? buffer : this.processForStorage(buffer);
+  }
+
+  // Reducir la imagen que se envía a la IA conservando el detalle
+  async processForAnalysis(buffer: Buffer): Promise<Buffer> {
+    try {
+      return await sharp(buffer)
+        .resize(IMAGE_CONFIG.ANALYSIS_SIZE, IMAGE_CONFIG.ANALYSIS_SIZE, {
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+        .jpeg({ quality: IMAGE_CONFIG.ANALYSIS_QUALITY })
+        .toBuffer();
+    } catch (error) {
+      logger.error("No se pudo procesar imagen para análisis", { error });
+      throw new ProcessingError("No se pudo procesar imagen", error);
+    }
+  }
+
+  // Procesar y redimensionar imagen para almacenamiento
+  async processForStorage(buf: Buffer): Promise<Buffer> {
+    try {
       const processed = await sharp(buf)
         .resize(IMAGE_CONFIG.STORAGE_SIZE, IMAGE_CONFIG.STORAGE_SIZE, {
           fit: "inside",
@@ -109,12 +150,5 @@ export class ImageService {
       logger.error("No se pudo crear miniatura", { error });
       throw new ProcessingError("No se pudo crear miniatura", error);
     }
-  }
-
-  /**
-   * Validar que el tamaño de imagen cumple requisitos mínimos
-   */
-  isValidImageSize(bufferSize: number): boolean {
-    return bufferSize >= IMAGE_CONFIG.MIN_FILE_SIZE;
   }
 }

@@ -46,5 +46,6 @@ export interface UploadResponse {
     match: { id: number; name: string; [key: string]: unknown };
     duplicateId: number;
     distance: number;
+    image: string;
   }>;
 }
