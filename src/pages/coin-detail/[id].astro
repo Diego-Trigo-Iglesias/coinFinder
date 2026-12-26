@@ -1,5 +1,7 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+import type { Coin } from '../../core/domain/models/Coin';
+import { validateId } from '../../utils/validation/CoinValidator';
 
 export const prerender = false;
 
@@ -7,21 +9,6 @@ const { id } = Astro.params;
 
 if (!id) {
   return new Response(JSON.stringify({ error: 'ID requerido' }), { status: 400 });
-}
-
-interface Coin {
-  id: string;
-  name: string;
-  description?: string;
-  year?: string;
-  coin_type?: string;
-  country?: string;
-  denomination?: string;
-  mint?: string;
-  rarity?: number;
-  approximate_value?: string;
-  date_added: string;
-  [key: string]: any;
 }
 
 let coin!: Coin;
@@ -32,10 +19,11 @@ try {
   const { container } = await import('../../config/container');
   const coinService = container.coinService;
 
-  coin = await coinService.getCoinById(parseInt(id, 10));
+  const coinId = validateId(id);
+  coin = await coinService.getCoinById(coinId);
 
   const imageBuffer = await coinService
-    .getCoinImage(parseInt(id, 10))
+    .getCoinImage(coinId)
     .catch(() => null);
 
   if (imageBuffer) {
@@ -85,7 +73,7 @@ try {
 						<span class="text-gray-400">Sin imagen</span>
 					</div>
 				)}
-				<p class="text-sm text-gray-500">Añadida: {new Date(coin.date_added).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+				<p class="text-sm text-gray-500">Añadida: {new Date(coin.dateAdded).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
 			</div>
 
 			<!-- Información de la moneda -->
@@ -108,10 +96,10 @@ try {
 					</h2>
 					
 					<div class="grid grid-cols-2 gap-4">
-						{coin.coin_type && (
+						{coin.coinType && (
 							<div>
 								<p class="text-sm text-gray-600 font-semibold">Tipo</p>
-								<p class="text-lg text-gray-900 font-semibold">{coin.coin_type}</p>
+								<p class="text-lg text-gray-900 font-semibold">{coin.coinType}</p>
 							</div>
 						)}
 						{coin.year && (
@@ -150,10 +138,10 @@ try {
 								</div>
 							</div>
 						)}
-						{coin.approximate_value && (
+						{coin.approximateValue && (
 							<div>
 								<p class="text-sm text-gray-600 font-semibold">Valor Aproximado</p>
-								<p class="text-lg text-green-600 font-semibold">{coin.approximate_value}</p>
+								<p class="text-lg text-green-600 font-semibold">{coin.approximateValue}</p>
 							</div>
 						)}
 					</div>
@@ -192,7 +180,7 @@ try {
 
 						<div>
 							<label class="block text-sm font-semibold text-gray-900 mb-1">Tipo</label>
-							<input type="text" id="editCoinType" name="coin_type" value={coin.coin_type || ''} class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+							<input type="text" id="editCoinType" name="coin_type" value={coin.coinType || ''} class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
 						</div>
 
 						<div>
@@ -218,7 +206,7 @@ try {
 
 					<div>
 						<label class="block text-sm font-semibold text-gray-900 mb-1">Valor Aproximado</label>
-						<input type="text" id="editValue" name="approximate_value" value={coin.approximate_value || ''} class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+						<input type="text" id="editValue" name="approximate_value" value={coin.approximateValue || ''} class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
 					</div>
 
 					<div class="flex gap-3 pt-4">
@@ -281,7 +269,8 @@ try {
 				closeModal();
 				location.reload();
 			} else {
-				alert('Error al guardar cambios');
+				const failure = await response.json().catch(() => null);
+				alert(failure?.error || 'Error al guardar cambios');
 			}
 		} catch (error) {
 			console.error('Error:', error);
