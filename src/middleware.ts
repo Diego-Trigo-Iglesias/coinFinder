@@ -1,4 +1,5 @@
 import { clerkMiddleware } from '@clerk/astro/server';
+import { isPublicPath } from './utils/publicRoutes';
 
 // Prefer the runtime key; fallback to the Vite key baked at build time.
 const publishableKey =
@@ -9,26 +10,10 @@ if (!publishableKey) {
   throw new Error('Clerk publishable key is missing (CLERK_PUBLISHABLE_KEY or VITE_CLERK_PUBLISHABLE_KEY).');
 }
 
-// Rutas públicas: login/registro y estáticos
-const exactPublicRoutes = new Set([
-  '/auth',
-  '/sign-in',
-  '/sign-up',
-  '/manifest.json',
-  '/robots.txt'
-]);
-
-const isPublicRoute = (request: Request) => {
-  const { pathname } = new URL(request.url);
-  return exactPublicRoutes.has(pathname) ||
-    pathname.startsWith('/favicon') ||
-    pathname.startsWith('/assets/');
-};
-
 // Proteger todo lo demás
 export const onRequest = clerkMiddleware(
   (auth, context) => {
-    if (isPublicRoute(context.request)) return;
+    if (isPublicPath(context.url.pathname)) return;
 
     const { userId } = auth();
     if (!userId) {

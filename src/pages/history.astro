@@ -1,6 +1,9 @@
 ---
 import Layout from '../layouts/Layout.astro';
 
+// Si se prerenderiza, Vercel la sirve como estática sin pasar por el middleware
+export const prerender = false;
+
 // TODO: Implementar historial real cuando exista fuente de datos.
 const uploads: any[] = [];
 ---
