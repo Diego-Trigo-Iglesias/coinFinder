@@ -4,7 +4,12 @@ import type {
   CreateCoinData,
   UpdateCoinData,
 } from "../domain/models/Coin";
-import { NotFoundError } from "../../utils/errors/AppError";
+import { DUPLICATE_COIN_MESSAGE } from "../repositories/CoinRepository";
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} from "../../utils/errors/AppError";
 import {
   validateTitle,
   validateDescription,
@@ -24,6 +29,10 @@ export class CoinService {
       description: validateDescription(coinData.description),
       rarity: validateRarity(coinData.rarity),
     };
+
+    if (await this.coinRepository.findByHash(validatedData.hash)) {
+      throw new ConflictError(DUPLICATE_COIN_MESSAGE);
+    }
 
     logger.info("Creando moneda", { name: validatedData.name });
 
@@ -69,6 +78,10 @@ export class CoinService {
 
   // Actualizar moneda
   async updateCoin(id: number, data: UpdateCoinData): Promise<Coin> {
+    if (Object.values(data).every((value) => value === undefined)) {
+      throw new ValidationError("No se indicó ningún campo que actualizar");
+    }
+
     // Validar entrada
     const validatedData: UpdateCoinData = {
       ...data,
