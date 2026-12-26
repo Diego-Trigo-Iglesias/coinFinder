@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { requireUserId } from '../../utils/auth';
 import { handleApiError } from '../../utils/errors/errorHandler';
 import { validatePagination } from '../../utils/validation/CoinValidator';
 import { PAGINATION_CONFIG } from '../../config/constants';
@@ -8,7 +9,7 @@ export const prerender = false;
 /**
  * Obtener monedas paginadas
  */
-export const GET: APIRoute = async ({ url }) => {
+export const GET: APIRoute = async ({ url, locals }) => {
   try {
     // Import dinámico para evitar problemas con better-sqlite3 en ESM
     const { container } = await import('../../config/container');
@@ -17,7 +18,7 @@ export const GET: APIRoute = async ({ url }) => {
     const { page, limit } = validatePagination(pageParam, limitParam);
     const offset = (page - 1) * limit;
     const coinService = container.coinService;
-    const { coins, total } = await coinService.getAllCoins(limit, offset);
+    const { coins, total } = await coinService.getAllCoins(requireUserId(locals), limit, offset);
     const hasMore = offset + limit < total;
 
     return new Response(

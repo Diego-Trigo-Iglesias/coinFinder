@@ -1,18 +1,19 @@
 import type { APIRoute } from 'astro';
+import { requireUserId } from '../../../utils/auth';
 import { handleApiError } from '../../../utils/errors/errorHandler';
 import { readJsonObject, validateId, validateOptionalText } from '../../../utils/validation/CoinValidator';
 import type { UpdateCoinData } from '../../../core/domain/models/Coin';
 
 export const prerender = false;
 
-export const GET: APIRoute = async ({ params }) => {
+export const GET: APIRoute = async ({ params, locals }) => {
   try {
     // Import dinámico para evitar problemas con better-sqlite3 en ESM
     const { container } = await import('../../../config/container');
     const id = validateId(params.id);
 
     const coinService = container.coinService;
-    const coin = await coinService.getCoinById(id);
+    const coin = await coinService.getCoinById(requireUserId(locals), id);
 
     return new Response(JSON.stringify(coin), {
       status: 200,
@@ -29,7 +30,7 @@ export const GET: APIRoute = async ({ params }) => {
 /**
  * Actualizar moneda por ID
  */
-export const PUT: APIRoute = async ({ params, request }) => {
+export const PUT: APIRoute = async ({ params, request, locals }) => {
   try {
     // Import dinámico para evitar problemas con better-sqlite3 en ESM
     const { container } = await import('../../../config/container');
@@ -54,7 +55,7 @@ export const PUT: APIRoute = async ({ params, request }) => {
     };
 
     const coinService = container.coinService;
-    const updatedCoin = await coinService.updateCoin(id, updateData);
+    const updatedCoin = await coinService.updateCoin(requireUserId(locals), id, updateData);
 
     return new Response(JSON.stringify({ success: true, coin: updatedCoin }), {
       status: 200,
@@ -68,14 +69,14 @@ export const PUT: APIRoute = async ({ params, request }) => {
 /**
  * Eliminar moneda por ID
  */
-export const DELETE: APIRoute = async ({ params }) => {
+export const DELETE: APIRoute = async ({ params, locals }) => {
   try {
     // Import dinámico para evitar problemas con better-sqlite3 en ESM
     const { container } = await import('../../../config/container');
     const id = validateId(params.id);
 
     const coinService = container.coinService;
-    await coinService.deleteCoin(id);
+    await coinService.deleteCoin(requireUserId(locals), id);
 
     return new Response(JSON.stringify({ success: true }), {
       status: 200,

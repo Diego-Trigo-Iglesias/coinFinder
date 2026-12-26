@@ -27,23 +27,26 @@ const UPDATABLE_COLUMNS = {
  * Interfaz de repositorio para acceso a datos de monedas
  */
 export interface ICoinRepository {
-  create(coinData: CreateCoinData, imageData: Buffer): Promise<Coin>;
-  findById(id: number): Promise<Coin | null>;
-  findByHash(hash: string): Promise<Coin | null>;
-  findAll(limit?: number, offset?: number): Promise<Coin[]>;
-  update(id: number, data: UpdateCoinData): Promise<boolean>;
-  delete(id: number): Promise<boolean>;
-  count(): Promise<number>;
-  getAllForComparison(): Promise<Coin[]>;
-  getImage(id: number): Promise<Buffer | null>;
-  invalidateCache(): void;
+  create(
+    userId: string,
+    coinData: CreateCoinData,
+    imageData: Buffer,
+  ): Promise<Coin>;
+  findById(userId: string, id: number): Promise<Coin | null>;
+  findByHash(userId: string, hash: string): Promise<Coin | null>;
+  findAll(userId: string, limit?: number, offset?: number): Promise<Coin[]>;
+  update(userId: string, id: number, data: UpdateCoinData): Promise<boolean>;
+  delete(userId: string, id: number): Promise<boolean>;
+  count(userId: string): Promise<number>;
+  getAllForComparison(userId: string): Promise<Coin[]>;
+  getImage(userId: string, id: number): Promise<Buffer | null>;
+  invalidateCache(userId: string): void;
 }
 
 /**
  * Implementación SQLite del repositorio de monedas
  */
 export class CoinRepository implements ICoinRepository {
-  private static readonly CACHE_KEY = "all_coins";
   private db: IDatabase;
   private cache: ICache<Coin[]>;
 
@@ -52,16 +55,21 @@ export class CoinRepository implements ICoinRepository {
     this.cache = cache;
   }
 
-  async create(coinData: CreateCoinData, imageData: Buffer): Promise<Coin> {
+  async create(
+    userId: string,
+    coinData: CreateCoinData,
+    imageData: Buffer,
+  ): Promise<Coin> {
     try {
       const stmt = await this.db.prepare(`
         INSERT INTO coins (
-          name, description, image_data, hash, year, coin_type, mint, 
+          user_id, name, description, image_data, hash, year, coin_type, mint, 
           approximate_value, rarity, country, denomination
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       const result = await stmt.runAsync(
+        userId,
         coinData.name,
         coinData.description,
         imageData,
@@ -75,7 +83,7 @@ export class CoinRepository implements ICoinRepository {
         coinData.denomination || null,
       );
 
-      this.invalidateCache();
+      this.invalidateCache(userId);
 
       // libsql devuelve un bigint, que JSON.stringify no admite
       const id = Number(result.lastInsertRowid);
@@ -87,7 +95,7 @@ export class CoinRepository implements ICoinRepository {
         dateAdded: new Date(),
       };
     } catch (error) {
-      if (/UNIQUE constraint failed: coins\.hash/.test(String(error))) {
+      if (/UNIQUE constraint failed: coins\.user_id, coins\.hash/.test(String(error))) {
         throw new ConflictError(DUPLICATE_COIN_MESSAGE);
       }
       logger.error("No se pudo crear moneda", { error, coinData });
@@ -95,10 +103,12 @@ export class CoinRepository implements ICoinRepository {
     }
   }
 
-  async findById(id: number): Promise<Coin | null> {
+  async findById(userId: string, id: number): Promise<Coin | null> {
     try {
-      const stmt = await this.db.prepare("SELECT * FROM coins WHERE id = ?");
-      const row = (await stmt.getAsync(id)) as any;
+      const stmt = await this.db.prepare(
+        "SELECT * FROM coins WHERE id = ? AND user_id = ?",
+      );
+      const row = (await stmt.getAsync(id, userId)) as any;
 
       if (!row) {
         return null;
@@ -111,10 +121,12 @@ export class CoinRepository implements ICoinRepository {
     }
   }
 
-  async findByHash(hash: string): Promise<Coin | null> {
+  async findByHash(userId: string, hash: string): Promise<Coin | null> {
     try {
-      const stmt = await this.db.prepare("SELECT * FROM coins WHERE hash = ?");
-      const row = (await stmt.getAsync(hash)) as any;
+      const stmt = await this.db.prepare(
+        "SELECT * FROM coins WHERE user_id = ? AND hash = ?",
+      );
+      const row = (await stmt.getAsync(userId, hash)) as any;
 
       if (!row) {
         return null;
@@ -127,17 +139,18 @@ export class CoinRepository implements ICoinRepository {
     }
   }
 
-  async findAll(limit = 50, offset = 0): Promise<Coin[]> {
+  async findAll(userId: string, limit = 50, offset = 0): Promise<Coin[]> {
     try {
       const stmt = await this.db.prepare(`
         SELECT id, name, description, hash, year, coin_type, mint, 
                approximate_value, rarity, country, denomination, date_added
         FROM coins 
+        WHERE user_id = ?
         ORDER BY date_added DESC 
         LIMIT ? OFFSET ?
       `);
 
-      const rows = (await stmt.allAsync(limit, offset)) as any[];
+      const rows = (await stmt.allAsync(userId, limit, offset)) as any[];
       return rows.map((row) => this.mapRowToCoin(row));
     } catch (error) {
       logger.error("No se pudo encontrar todas las monedas", {
@@ -150,7 +163,11 @@ export class CoinRepository implements ICoinRepository {
   }
 
   // Actualiza solo los campos presentes; una cadena vacía deja la columna a NULL
-  async update(id: number, data: UpdateCoinData): Promise<boolean> {
+  async update(
+    userId: string,
+    id: number,
+    data: UpdateCoinData,
+  ): Promise<boolean> {
     const fields = (
       Object.keys(UPDATABLE_COLUMNS) as (keyof UpdateCoinData)[]
     ).filter((field) => data[field] !== undefined);
@@ -161,7 +178,7 @@ export class CoinRepository implements ICoinRepository {
         (field) => `${UPDATABLE_COLUMNS[field]} = ?`,
       );
       const stmt = await this.db.prepare(
-        `UPDATE coins SET ${assignments.join(", ")} WHERE id = ?`,
+        `UPDATE coins SET ${assignments.join(", ")} WHERE id = ? AND user_id = ?`,
       );
 
       const result = await stmt.runAsync(
@@ -169,9 +186,10 @@ export class CoinRepository implements ICoinRepository {
           field === "description" ? data[field] : data[field] || null,
         ),
         id,
+        userId,
       );
 
-      this.invalidateCache();
+      this.invalidateCache(userId);
 
       const updated = result.changes > 0;
       if (updated) {
@@ -185,12 +203,14 @@ export class CoinRepository implements ICoinRepository {
     }
   }
 
-  async delete(id: number): Promise<boolean> {
+  async delete(userId: string, id: number): Promise<boolean> {
     try {
-      const stmt = await this.db.prepare("DELETE FROM coins WHERE id = ?");
-      const result = await stmt.runAsync(id);
+      const stmt = await this.db.prepare(
+        "DELETE FROM coins WHERE id = ? AND user_id = ?",
+      );
+      const result = await stmt.runAsync(id, userId);
 
-      this.invalidateCache();
+      this.invalidateCache(userId);
 
       const deleted = result.changes > 0;
       if (deleted) {
@@ -204,10 +224,12 @@ export class CoinRepository implements ICoinRepository {
     }
   }
 
-  async count(): Promise<number> {
+  async count(userId: string): Promise<number> {
     try {
-      const stmt = await this.db.prepare("SELECT COUNT(*) as count FROM coins");
-      const result = (await stmt.getAsync()) as any;
+      const stmt = await this.db.prepare(
+        "SELECT COUNT(*) as count FROM coins WHERE user_id = ?",
+      );
+      const result = (await stmt.getAsync(userId)) as any;
       return result.count;
     } catch (error) {
       logger.error("No se pudo contar monedas", { error });
@@ -215,8 +237,8 @@ export class CoinRepository implements ICoinRepository {
     }
   }
 
-  async getAllForComparison(): Promise<Coin[]> {
-    const cached = this.cache.get(CoinRepository.CACHE_KEY);
+  async getAllForComparison(userId: string): Promise<Coin[]> {
+    const cached = this.cache.get(userId);
     if (cached) {
       logger.debug("Devolviendo monedas caché para comparación");
       return cached;
@@ -227,12 +249,13 @@ export class CoinRepository implements ICoinRepository {
         SELECT id, name, description, hash, year, coin_type, mint, 
                approximate_value, rarity, country, denomination, date_added
         FROM coins
+        WHERE user_id = ?
       `);
 
-      const rows = (await stmt.allAsync()) as any[];
+      const rows = (await stmt.allAsync(userId)) as any[];
       const coins = rows.map((row) => this.mapRowToCoin(row));
 
-      this.cache.set(CoinRepository.CACHE_KEY, coins);
+      this.cache.set(userId, coins);
       logger.debug("Monedas caché para comparación", { count: coins.length });
 
       return coins;
@@ -247,12 +270,12 @@ export class CoinRepository implements ICoinRepository {
     }
   }
 
-  async getImage(id: number): Promise<Buffer | null> {
+  async getImage(userId: string, id: number): Promise<Buffer | null> {
     try {
       const stmt = await this.db.prepare(
-        "SELECT image_data FROM coins WHERE id = ?",
+        "SELECT image_data FROM coins WHERE id = ? AND user_id = ?",
       );
-      const row = (await stmt.getAsync(id)) as any;
+      const row = (await stmt.getAsync(id, userId)) as any;
 
       if (!row || !row.image_data) {
         return null;
@@ -265,8 +288,8 @@ export class CoinRepository implements ICoinRepository {
     }
   }
 
-  invalidateCache(): void {
-    this.cache.invalidate(CoinRepository.CACHE_KEY);
+  invalidateCache(userId: string): void {
+    this.cache.invalidate(userId);
     logger.debug("Caché de monedas invalidado");
   }
 

@@ -1,13 +1,15 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { container } from '../config/container';
+import { requireUserId } from '../utils/auth';
 
 // No prerender esta página porque usa base de datos
 export const prerender = false;
 
 const coinService = container.coinService;
-const { coins: allCoins } = await coinService.getAllCoins(5, 0);
-const coinCount = await coinService.getCount();
+const userId = requireUserId(Astro.locals);
+const { coins: allCoins } = await coinService.getAllCoins(userId, 5, 0);
+const coinCount = await coinService.getCount(userId);
 const coins = allCoins;
 ---
 
