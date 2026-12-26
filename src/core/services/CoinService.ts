@@ -22,7 +22,11 @@ export class CoinService {
   constructor(private coinRepository: ICoinRepository) {}
 
   //Crear una nueva moneda
-  async createCoin(coinData: CreateCoinData, imageData: Buffer): Promise<Coin> {
+  async createCoin(
+    userId: string,
+    coinData: CreateCoinData,
+    imageData: Buffer,
+  ): Promise<Coin> {
     const validatedData: CreateCoinData = {
       ...coinData,
       name: validateTitle(coinData.name),
@@ -30,20 +34,24 @@ export class CoinService {
       rarity: validateRarity(coinData.rarity),
     };
 
-    if (await this.coinRepository.findByHash(validatedData.hash)) {
+    if (await this.coinRepository.findByHash(userId, validatedData.hash)) {
       throw new ConflictError(DUPLICATE_COIN_MESSAGE);
     }
 
     logger.info("Creando moneda", { name: validatedData.name });
 
-    const coin = await this.coinRepository.create(validatedData, imageData);
+    const coin = await this.coinRepository.create(
+      userId,
+      validatedData,
+      imageData,
+    );
 
     return coin;
   }
 
   // Obtener moneda por ID
-  async getCoinById(id: number): Promise<Coin> {
-    const coin = await this.coinRepository.findById(id);
+  async getCoinById(userId: string, id: number): Promise<Coin> {
+    const coin = await this.coinRepository.findById(userId, id);
 
     if (!coin) {
       throw new NotFoundError("Coin", id);
@@ -53,31 +61,36 @@ export class CoinService {
   }
 
   // Obtener moneda por hash
-  async getCoinByHash(hash: string): Promise<Coin | null> {
-    return await this.coinRepository.findByHash(hash);
+  async getCoinByHash(userId: string, hash: string): Promise<Coin | null> {
+    return await this.coinRepository.findByHash(userId, hash);
   }
 
   // Obtener todas las monedas con paginación
   async getAllCoins(
+    userId: string,
     limit?: number,
     offset?: number,
   ): Promise<{
     coins: Coin[];
     total: number;
   }> {
-    const coins = await this.coinRepository.findAll(limit, offset);
-    const total = await this.coinRepository.count();
+    const coins = await this.coinRepository.findAll(userId, limit, offset);
+    const total = await this.coinRepository.count(userId);
 
     return { coins, total };
   }
 
   // Obtener todas las monedas para comparación (en cache)
-  async getAllCoinsForComparison(): Promise<Coin[]> {
-    return await this.coinRepository.getAllForComparison();
+  async getAllCoinsForComparison(userId: string): Promise<Coin[]> {
+    return await this.coinRepository.getAllForComparison(userId);
   }
 
   // Actualizar moneda
-  async updateCoin(id: number, data: UpdateCoinData): Promise<Coin> {
+  async updateCoin(
+    userId: string,
+    id: number,
+    data: UpdateCoinData,
+  ): Promise<Coin> {
     if (Object.values(data).every((value) => value === undefined)) {
       throw new ValidationError("No se indicó ningún campo que actualizar");
     }
@@ -94,18 +107,22 @@ export class CoinService {
         data.rarity !== undefined ? validateRarity(data.rarity) : undefined,
     };
 
-    const updated = await this.coinRepository.update(id, validatedData);
+    const updated = await this.coinRepository.update(
+      userId,
+      id,
+      validatedData,
+    );
 
     if (!updated) {
       throw new NotFoundError("Moneda", id);
     }
 
-    return this.getCoinById(id);
+    return this.getCoinById(userId, id);
   }
 
   // Eliminar moneda
-  async deleteCoin(id: number): Promise<void> {
-    const deleted = await this.coinRepository.delete(id);
+  async deleteCoin(userId: string, id: number): Promise<void> {
+    const deleted = await this.coinRepository.delete(userId, id);
 
     if (!deleted) {
       throw new NotFoundError("Moneda", id);
@@ -115,8 +132,8 @@ export class CoinService {
   }
 
   // Obtener imagen de moneda
-  async getCoinImage(id: number): Promise<Buffer> {
-    const imageData = await this.coinRepository.getImage(id);
+  async getCoinImage(userId: string, id: number): Promise<Buffer> {
+    const imageData = await this.coinRepository.getImage(userId, id);
 
     if (!imageData) {
       throw new NotFoundError("Imagen de moneda", id);
@@ -126,7 +143,7 @@ export class CoinService {
   }
 
   // Obtener conteo de monedas
-  async getCount(): Promise<number> {
-    return await this.coinRepository.count();
+  async getCount(userId: string): Promise<number> {
+    return await this.coinRepository.count(userId);
   }
 }

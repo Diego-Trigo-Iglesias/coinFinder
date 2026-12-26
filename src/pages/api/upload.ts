@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import type { UploadResponse } from '../../core/domain/models/Upload';
+import { requireUserId } from '../../utils/auth';
 import { handleApiError } from '../../utils/errors/errorHandler';
 import { PayloadTooLargeError, ValidationError } from '../../utils/errors/AppError';
 import { mapWithConcurrency } from '../../utils/mapWithConcurrency';
@@ -56,6 +57,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   try {
     // Import dinámico para evitar problemas con better-sqlite3 en ESM
     const { container } = await import('../../config/container');
+    const userId = requireUserId(locals);
     if (Number(request.headers.get('content-length')) > UPLOAD_CONFIG.MAX_BODY_BYTES) {
       throw new PayloadTooLargeError('La subida es demasiado grande');
     }
@@ -83,7 +85,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       }
       await imageService.validateImage(data);
     });
-    container.analysisLimiter.consume(locals.auth().userId ?? 'anonymous', files.length);
+    container.analysisLimiter.consume(userId, files.length);
 
     // Procesar con concurrencia acotada y caché de predicciones
     const predictionCache = container.predictionCache;
@@ -106,7 +108,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
     const imageHashes = processedImages.map((img, index) => ({ index, hash: img.hash }));
     const batchDuplicates = comparisonService.findBatchDuplicates(imageHashes);
-    const existingCoins = await coinService.getAllCoinsForComparison();
+    const existingCoins = await coinService.getAllCoinsForComparison(userId);
     const duplicatesInBatch = batchDuplicates.map(dup => ({
       match: {
         id: dup.primaryIndex,
@@ -118,7 +120,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
       image: processedImages[dup.duplicateIndex].thumbnail
     }));
 
-    const processedSet = new Set(batchDuplicates.map(d => d.duplicateIndex));
+    // Solo se descarta la misma foto: dos monedas parecidas se avisan, pero se pueden guardar
+    const processedSet = new Set(batchDuplicates.filter(d => d.distance === 0).map(d => d.duplicateIndex));
     const analysisResults = processedImages.filter((_, i) => !processedSet.has(i))
       .map(img => {
         const existingMatch = comparisonService.findBestMatch( img.hash, img.aiInfo, existingCoins  );
