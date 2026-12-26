@@ -7,11 +7,19 @@ Aplicación web para fotografiar monedas, identificarlas con IA y guardarlas en 
 ## Cómo funciona
 
 1. Subes hasta 10 fotos o las haces con la cámara.
-2. El servidor calcula un hash perceptual (dHash de 64 bits) de cada una y descarta las repetidas del lote.
+2. El servidor calcula un hash perceptual (dHash de 64 bits) de cada una y descarta las fotos idénticas del envío.
 3. Gemini u OpenAI propone tipo, año, país, denominación, ceca y rareza.
 4. Se compara con la colección por parecido visual y datos, y decides si guardarla.
 
-La colección es común: cualquier usuario con sesión ve y edita todas las monedas.
+Cada usuario ve y edita solo sus monedas.
+
+### Monedas guardadas antes de separar por usuario
+
+Al arrancar, la base de datos se migra sola y conserva todas las monedas. Las antiguas quedan sin dueño (`user_id` nulo) y no las ve nadie hasta asignarlas. El identificador está en el panel de Clerk, en **Users**:
+
+```sql
+UPDATE coins SET user_id = 'user_xxx' WHERE user_id IS NULL;
+```
 
 ## Tecnologías
 
@@ -31,7 +39,7 @@ pnpm dev               # http://localhost:4321
 | --- | --- |
 | `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Obligatorias. Autenticación con Clerk |
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Obligatorias en producción (`VERCEL` o `NODE_ENV=production`), y la URL debe ser remota. En local se usa SQLite en `coins.db` |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Análisis con Gemini. Indica un modelo vigente con visión |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Análisis con Gemini (por defecto `gemini-flash-latest`) |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | Alternativa si no hay clave de Gemini (por defecto `gpt-4o`) |
 
 Sin clave de IA la aplicación funciona, pero guarda las monedas sin identificar.

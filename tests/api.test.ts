@@ -4,7 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { container } from "../src/config/container";
 import { DATABASE_CONFIG } from "../src/config/constants";
 import { GET as getImage } from "../src/pages/api/coin-image/[id]";
-import { GET, PUT } from "../src/pages/api/coins/[id]";
+import { DELETE, GET, PUT } from "../src/pages/api/coins/[id]";
 import { GET as list } from "../src/pages/api/coins-paginated";
 import { POST as saveCoin } from "../src/pages/api/save-coin";
 import { POST as upload } from "../src/pages/api/upload";
@@ -31,8 +31,9 @@ const photo = async (seed: number, size = 300) => {
     .jpeg()
     .toBuffer();
 };
-const save = async (seed: number, aiInfo: object = {}, extra: object = {}) =>
+const save = async (seed: number, aiInfo: object = {}, extra: object = {}, context: object = {}) =>
   call(saveCoin, {
+    ...context,
     request: json({
       imageData: (await photo(seed)).toString("base64"),
       title: `Moneda ${seed}`,
@@ -65,7 +66,7 @@ describe("guardar y editar monedas", () => {
 
   it("ignora el hash del cliente y rechaza lo que no es una imagen", async () => {
     const { coinId } = await (await save(2, {}, { hash: "falso" })).json();
-    const coin = await container.coinService.getCoinById(coinId);
+    const coin = await container.coinService.getCoinById("test", coinId);
     expect(coin.hash).toMatch(/^[0-9a-f]{16}$/);
 
     const imageData = Buffer.from("<svg/>").toString("base64");
@@ -85,7 +86,7 @@ describe("guardar y editar monedas", () => {
     });
 
     await call(PUT, { params, request: json({ year: "" }, "PUT") });
-    expect(await container.coinService.getCoinById(coinId)).toMatchObject({
+    expect(await container.coinService.getCoinById("test", coinId)).toMatchObject({
       year: null,
       mint: "Madrid",
     });
@@ -110,6 +111,42 @@ describe("guardar y editar monedas", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("Cache-Control")).toMatch(/^private/);
     }
+  });
+});
+
+describe("cada usuario tiene su colección", () => {
+  const as = (userId: string | null) => ({ locals: { auth: () => ({ userId }) } });
+
+  it("no deja ver, editar ni borrar monedas de otro", async () => {
+    const { coinId } = await (await save(20, {}, {}, as("ana"))).json();
+    const params = { id: String(coinId) };
+    const luis = { params, ...as("luis") };
+
+    expect((await call(GET, luis)).status).toBe(404);
+    expect((await call(getImage, luis)).status).toBe(404);
+    expect((await call(PUT, { ...luis, request: json({ name: "Robada" }, "PUT") })).status).toBe(404);
+    expect((await call(DELETE, luis)).status).toBe(404);
+
+    const url = new URL("http://localhost/api/coins-paginated");
+    expect(await (await call(list, { url, ...as("luis") })).json()).toMatchObject({ coins: [], total: 0 });
+
+    // Ana llena la caché de comparación antes de que Luis la use
+    expect(await container.coinService.getAllCoinsForComparison("ana")).toHaveLength(1);
+    expect(await container.coinService.getAllCoinsForComparison("luis")).toHaveLength(0);
+
+    expect((await (await call(GET, { params, ...as("ana") })).json()).name).toBe("Moneda 20");
+    expect((await call(DELETE, { params, ...as("ana") })).status).toBe(200);
+  });
+
+  it("dos usuarios pueden guardar la misma foto", async () => {
+    expect((await save(21, {}, {}, as("ana"))).status).toBe(200);
+    expect((await save(21, {}, {}, as("luis"))).status).toBe(200);
+    expect((await save(21, {}, {}, as("ana"))).status).toBe(409);
+  });
+
+  it("responde 401 sin usuario", async () => {
+    expect((await call(GET, { params: { id: "1" }, ...as(null) })).status).toBe(401);
+    expect((await save(22, {}, {}, as(null))).status).toBe(401);
   });
 });
 
@@ -146,7 +183,23 @@ describe("subir imágenes", () => {
     const [{ imageData, hash }] = analysisResults;
     const saved = await call(saveCoin, { request: json({ imageData }) });
     const { coinId } = await saved.json();
-    expect((await container.coinService.getCoinById(coinId)).hash).toBe(hash);
+    expect((await container.coinService.getCoinById("test", coinId)).hash).toBe(hash);
+  });
+
+  it("permite guardar dos fotos parecidas del mismo envío", async () => {
+    vi.spyOn(container.analysisService, "analyzeCoinImage").mockResolvedValue({
+      description: "",
+      text: "",
+      rarity: 1,
+    });
+    vi.spyOn(container.imageService, "computeHash")
+      .mockResolvedValueOnce("0000000000000000")
+      .mockResolvedValueOnce("0000000000000001");
+    const images = [await photo(8), await photo(9)];
+
+    const { analysisResults, duplicatesInBatch } = await (await call(upload, { request: body(images) })).json();
+    expect(analysisResults).toHaveLength(2);
+    expect(duplicatesInBatch).toHaveLength(1);
   });
 
   it("limita las imágenes analizadas por usuario", async () => {

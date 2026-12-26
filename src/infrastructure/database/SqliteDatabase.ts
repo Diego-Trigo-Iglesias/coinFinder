@@ -3,6 +3,7 @@ import * as path from "path";
 import { DATABASE_CONFIG } from "../../config/constants";
 import { DatabaseError } from "../../utils/errors/AppError";
 import { logger } from "../../utils/logger/Logger";
+import { initializeSchema } from "./schema";
 
 /**
  * Interfaz de base de datos para inyección de dependencias
@@ -69,6 +70,7 @@ class LibsqlStatementImpl implements AsyncStatement {
  */
 export class SqliteDatabase implements IDatabase {
   private client: any;
+  private ready: Promise<void>;
 
   constructor(dbPath?: string) {
     try {
@@ -77,8 +79,9 @@ export class SqliteDatabase implements IDatabase {
       logger.info(`Inicializando base de datos en ${url}`);
 
       this.client = createClient({ url });
-      this.configurePragmas();
-      this.initializeTables();
+      this.ready = this.configurePragmas().then(() =>
+        initializeSchema(this.client),
+      );
 
       logger.info("Base de datos inicializada correctamente");
     } catch (error) {
@@ -93,41 +96,9 @@ export class SqliteDatabase implements IDatabase {
     await this.client.execute( `PRAGMA cache_size = ${DATABASE_CONFIG.CACHE_SIZE}` );
   }
 
-  private async initializeTables(): Promise<void> {
-    await this.client.execute(`
-      CREATE TABLE IF NOT EXISTS coins (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        description TEXT DEFAULT '',
-        image_data BLOB NOT NULL,
-        hash TEXT UNIQUE NOT NULL,
-        year TEXT,
-        coin_type TEXT,
-        mint TEXT,
-        approximate_value TEXT,
-        rarity INTEGER DEFAULT 1 CHECK(rarity >= 1 AND rarity <= 5),
-        country TEXT,
-        denomination TEXT,
-        date_added DATETIME DEFAULT CURRENT_TIMESTAMP
-      );
-
-      CREATE TABLE IF NOT EXISTS uploads (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        images TEXT NOT NULL,
-        results TEXT NOT NULL,
-        date_uploaded DATETIME DEFAULT CURRENT_TIMESTAMP
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_coins_hash ON coins(hash);
-      CREATE INDEX IF NOT EXISTS idx_coins_year ON coins(year);
-      CREATE INDEX IF NOT EXISTS idx_coins_coin_type ON coins(coin_type);
-      CREATE INDEX IF NOT EXISTS idx_coins_country ON coins(country);
-      CREATE INDEX IF NOT EXISTS idx_uploads_date ON uploads(date_uploaded DESC);
-    `);
-  }
-
-  prepare(sql: string): Promise<AsyncStatement> {
-    return Promise.resolve(new LibsqlStatementImpl(sql, this.client));
+  async prepare(sql: string): Promise<AsyncStatement> {
+    await this.ready;
+    return new LibsqlStatementImpl(sql, this.client);
   }
 
   exec(sql: string): Promise<void> {

@@ -1,6 +1,7 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import type { Coin } from '../../core/domain/models/Coin';
+import { requireUserId } from '../../utils/auth';
 import { validateId } from '../../utils/validation/CoinValidator';
 
 export const prerender = false;
@@ -19,11 +20,12 @@ try {
   const { container } = await import('../../config/container');
   const coinService = container.coinService;
 
+  const userId = requireUserId(Astro.locals);
   const coinId = validateId(id);
-  coin = await coinService.getCoinById(coinId);
+  coin = await coinService.getCoinById(userId, coinId);
 
   const imageBuffer = await coinService
-    .getCoinImage(coinId)
+    .getCoinImage(userId, coinId)
     .catch(() => null);
 
   if (imageBuffer) {
