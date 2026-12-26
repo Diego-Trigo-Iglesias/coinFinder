@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { container } from '../config/container';
+import { requireUserId } from '../utils/auth';
 
 // No prerender esta página porque usa base de datos
 export const prerender = false;
@@ -8,7 +9,7 @@ export const prerender = false;
 // Paginación: cargar solo los primeros 50 elementos
 const limit = 50;
 const coinService = container.coinService;
-const { coins: fetchedCoins, total: totalCoins } = await coinService.getAllCoins(limit, 0);
+const { coins: fetchedCoins, total: totalCoins } = await coinService.getAllCoins(requireUserId(Astro.locals), limit, 0);
 const coins = fetchedCoins;
 ---
 

@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import type { CreateCoinData } from '../../core/domain/models/Coin';
+import { requireUserId } from '../../utils/auth';
 import { handleApiError } from '../../utils/errors/errorHandler';
 import { PayloadTooLargeError, ValidationError } from '../../utils/errors/AppError';
 import { readJsonObject, validateOptionalText } from '../../utils/validation/CoinValidator';
@@ -11,7 +12,7 @@ export const prerender = false;
 /**
  * Endpoint de API para guardar moneda
  */
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   try {
     // Import dinámico para evitar problemas con better-sqlite3 en ESM
     const { container } = await import('../../config/container');
@@ -48,7 +49,7 @@ export const POST: APIRoute = async ({ request }) => {
 
     // Guardar moneda
     const coinService = container.coinService;
-    const savedCoin = await coinService.createCoin(coinData, imageBuffer);
+    const savedCoin = await coinService.createCoin(requireUserId(locals), coinData, imageBuffer);
 
     logger.info('Moneda guardada correctamente', { id: savedCoin.id });
 
