@@ -100,27 +100,54 @@ export function validatePagination( page: string | number, limit: string | numbe
 }
 
 /**
- * Validar que el archivo es un objeto archivo real
+ * Validar el identificador de una ruta /api/.../[id]
  */
-export function validateFile(file: unknown): file is File {
-  return file instanceof File;
+export function validateId(id: string | undefined): number {
+  const parsed = /^[1-9]\d*$/.test(id ?? "") ? Number(id) : NaN;
+
+  if (!Number.isSafeInteger(parsed)) {
+    throw new ValidationError("El ID debe ser un entero positivo", { id });
+  }
+
+  return parsed;
 }
 
 /**
- * Validate array of files
+ * Validar un campo de texto opcional. undefined = no se envió;
+ * null o cadena vacía = dejarlo vacío.
  */
-export function validateFiles(files: unknown): files is File[] {
-  if (!Array.isArray(files)) {
-    throw new ValidationError("Files must be an array");
+export function validateOptionalText(
+  value: unknown,
+  field: string,
+): string | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return "";
+
+  if (typeof value !== "string" && typeof value !== "number") {
+    throw new ValidationError(`El campo ${field} debe ser un texto`);
   }
 
-  if (files.length === 0) {
-    throw new ValidationError("At least one file is required");
+  const trimmed = String(value).trim();
+  if (trimmed.length > VALIDATION_CONFIG.MAX_FIELD_LENGTH) {
+    throw new ValidationError(
+      `El campo ${field} no puede superar ${VALIDATION_CONFIG.MAX_FIELD_LENGTH} caracteres`,
+    );
   }
 
-  if (!files.every(validateFile)) {
-    throw new ValidationError("All items must be valid File objects");
+  return trimmed;
+}
+
+/**
+ * Leer un cuerpo JSON que debe ser un objeto
+ */
+export async function readJsonObject(
+  request: Request,
+): Promise<Record<string, any>> {
+  const body = await request.json().catch(() => null);
+
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new ValidationError("El cuerpo debe ser un objeto JSON");
   }
 
-  return true;
+  return body;
 }

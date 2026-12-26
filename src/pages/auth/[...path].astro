@@ -1,6 +1,9 @@
 ---
-import Layout from '../layouts/Layout.astro';
+import Layout from '../../layouts/Layout.astro';
 import { SignIn, SignUp } from '@clerk/astro/components';
+
+// Ruta comodín: Clerk usa subrutas como /auth/sso-callback
+export const prerender = false;
 
 const clerkAppearance = {
   variables: {
@@ -62,7 +65,6 @@ const clerkAppearance = {
             signUpUrl="/auth?tab=signup"
             fallbackRedirectUrl="/collection"
             appearance={clerkAppearance}
-            localization={{ language: 'es' }}
           />
         </div>
       </div>
@@ -75,7 +77,6 @@ const clerkAppearance = {
             signInUrl="/auth?tab=signin"
             fallbackRedirectUrl="/collection"
             appearance={clerkAppearance}
-            localization={{ language: 'es' }}
           />
         </div>
       </div>

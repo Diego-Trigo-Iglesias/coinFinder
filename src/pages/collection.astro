@@ -5,21 +5,11 @@ import { container } from '../config/container';
 // No prerender esta página porque usa base de datos
 export const prerender = false;
 
-interface Coin {
-  id: string;
-  name: string;
-  description?: string;
-  date_added: string;
-  [key: string]: any;
-}
-
 // Paginación: cargar solo los primeros 50 elementos
-const page = 1;
 const limit = 50;
 const coinService = container.coinService;
 const { coins: fetchedCoins, total: totalCoins } = await coinService.getAllCoins(limit, 0);
-const coins: Coin[] = (fetchedCoins || []) as any;
-const totalPages = Math.ceil(totalCoins / limit);
+const coins = fetchedCoins;
 ---
 
 <Layout>
@@ -38,15 +28,15 @@ const totalPages = Math.ceil(totalCoins / limit);
 					<div class="bg-white rounded-lg shadow hover:shadow-xl transition-all overflow-hidden relative border border-gray-200 hover:border-blue-300">
 						<img src={`/api/coin-image/${coin.id}`} alt={coin.name} class="w-full aspect-square object-cover group-hover:brightness-75 transition" loading="lazy">
 						<div class="p-3 bg-gradient-to-t from-gray-900 via-transparent to-transparent absolute inset-0 opacity-0 group-hover:opacity-100 transition flex flex-col justify-end">
-							<h3 class="font-bold text-white text-xs sm:text-sm truncate">{coin.name}</h3>
+							<h3 data-coin-name class="font-bold text-white text-xs sm:text-sm truncate">{coin.name}</h3>
 							<p class="text-xs text-gray-200 mt-1 flex items-center gap-1">
 								<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5.5 13a3.5 3.5 0 01-.369-6.98 4 4 0 117.753-1.3A4.5 4.5 0 1113.5 13H11V9.413l1.293 1.293a1 1 0 001.414-1.414l-3-3a1 1 0 00-1.414 0l-3 3a1 1 0 001.414 1.414L9 9.414V13H5.5z"></path></svg>
 								Ver detalles
 							</p>
 						</div>
 						<div class="p-3">
-							<h3 class="font-semibold text-xs sm:text-sm text-gray-900 truncate">{coin.name}</h3>
-							<p class="text-xs text-gray-600 mt-1">{new Date(coin.date_added).toLocaleDateString()}</p>
+							<h3 data-coin-name class="font-semibold text-xs sm:text-sm text-gray-900 truncate">{coin.name}</h3>
+							<p data-coin-date class="text-xs text-gray-600 mt-1">{new Date(coin.dateAdded).toLocaleDateString('es-ES')}</p>
 						</div>
 					</div>
 				</a>
@@ -81,43 +71,35 @@ const totalPages = Math.ceil(totalCoins / limit);
 	}
 
 	async function loadMore() {
-		if (!loadMoreBtn || !loadingIndicator || !coinsGrid) return;
-		currentPage++;
+		const cardTemplate = coinsGrid?.querySelector('a');
+		if (!loadMoreBtn || !loadingIndicator || !cardTemplate) return;
+		const nextPage = currentPage + 1;
 		loadMoreBtn.disabled = true;
 		loadingIndicator?.classList.remove('hidden');
 
 		try {
-			const response = await fetch(`/api/coins-paginated?page=${currentPage}&limit=${LIMIT}`);
+			const response = await fetch(`/api/coins-paginated?page=${nextPage}&limit=${LIMIT}`);
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
 			const data = await response.json();
-			
+			currentPage = nextPage;
+
 			// Agregar nuevas monedas al grid
 			const fragment = document.createDocumentFragment();
 			data.coins.forEach((coin) => {
-				const link = document.createElement('a');
+				// Clonar una tarjeta existente y rellenarla como texto evita inyectar HTML
+				const link = cardTemplate.cloneNode(true);
 				link.href = `/coin-detail/${coin.id}`;
-				link.className = 'group cursor-pointer block';
-				link.innerHTML = `
-					<div class="bg-white rounded-lg shadow hover:shadow-xl transition-all overflow-hidden relative border border-gray-200 hover:border-blue-300">
-						<img src="/api/coin-image/${coin.id}" alt="${coin.name}" class="w-full aspect-square object-cover group-hover:brightness-75 transition" loading="lazy">
-						<div class="p-3 bg-gradient-to-t from-gray-900 via-transparent to-transparent absolute inset-0 opacity-0 group-hover:opacity-100 transition flex flex-col justify-end">
-							<h3 class="font-bold text-white text-xs sm:text-sm truncate">${coin.name}</h3>
-							<p class="text-xs text-gray-200 mt-1 flex items-center gap-1">
-								<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5.5 13a3.5 3.5 0 01-.369-6.98 4 4 0 117.753-1.3A4.5 4.5 0 1113.5 13H11V9.413l1.293 1.293a1 1 0 001.414-1.414l-3-3a1 1 0 00-1.414 0l-3 3a1 1 0 001.414 1.414L9 9.414V13H5.5z"></path></svg>
-								Ver detalles
-							</p>
-						</div>
-						<div class="p-3">
-							<h3 class="font-semibold text-xs sm:text-sm text-gray-900 truncate">${coin.name}</h3>
-							<p class="text-xs text-gray-600 mt-1">${new Date(coin.date_added).toLocaleDateString()}</p>
-						</div>
-					</div>
-				`;
+				const image = link.querySelector('img');
+				image.src = `/api/coin-image/${coin.id}`;
+				image.alt = coin.name;
+				link.querySelectorAll('[data-coin-name]').forEach((el) => { el.textContent = coin.name; });
+				link.querySelector('[data-coin-date]').textContent = new Date(coin.dateAdded).toLocaleDateString('es-ES');
 				fragment.appendChild(link);
 			});
 			coinsGrid?.appendChild(fragment);
 
 			// Actualizar botón
-			const loaded = currentPage * LIMIT;
+			const loaded = Math.min(currentPage * LIMIT, TOTAL_COINS);
 			if (loadMoreBtn) {
 				loadMoreBtn.textContent = `Cargar más (${loaded}/${TOTAL_COINS})`;
 				

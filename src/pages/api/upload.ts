@@ -1,55 +1,71 @@
 import type { APIRoute } from 'astro';
 import type { UploadResponse } from '../../core/domain/models/Upload';
 import { handleApiError } from '../../utils/errors/errorHandler';
-import { validateFiles, validateDescription, validateTitle } from '../../utils/validation/CoinValidator';
+import { PayloadTooLargeError, ValidationError } from '../../utils/errors/AppError';
+import { mapWithConcurrency } from '../../utils/mapWithConcurrency';
+import { readJsonObject, validateDescription, validateTitle } from '../../utils/validation/CoinValidator';
+import { UPLOAD_CONFIG } from '../../config/constants';
 import { logger } from '../../utils/logger/Logger';
 
 export const prerender = false;
 
+interface UploadedFile {
+  data: Buffer;
+  title: string;
+  description: string;
+}
+
+/**
+ * Leer las imágenes del cuerpo, en JSON (base64) o como formulario
+ */
+async function readFiles(request: Request): Promise<UploadedFile[]> {
+  const toFile = (data: Buffer, name: unknown, title: unknown, description: unknown): UploadedFile => ({
+    data,
+    title: validateTitle(String(title || name || '')),
+    description: validateDescription(String(description || ''))
+  });
+
+  if (request.headers.get('content-type')?.toLowerCase().includes('application/json')) {
+    const { images, titles, descriptions } = await readJsonObject(request);
+    if (!Array.isArray(images)) {
+      throw new ValidationError('Falta la lista de imágenes');
+    }
+
+    return images.map((img, i) => {
+      if (typeof img?.data !== 'string') {
+        throw new ValidationError('Cada imagen debe incluir sus datos en base64');
+      }
+      return toFile(Buffer.from(img.data, 'base64'), img.filename, titles?.[i], descriptions?.[i]);
+    });
+  }
+
+  const formData = await request.formData();
+  const files = formData.getAll('images').filter((file) => file instanceof File);
+  const titles = formData.getAll('titles');
+  const descriptions = formData.getAll('descriptions');
+
+  return Promise.all(
+    files.map(async (file, i) => toFile(Buffer.from(await file.arrayBuffer()), file.name, titles[i], descriptions[i]))
+  );
+}
+
 /**
  * Endpoint de API para subida - procesa imágenes de monedas
  */
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   try {
     // Import dinámico para evitar problemas con better-sqlite3 en ESM
     const { container } = await import('../../config/container');
-    const contentType = (request.headers.get('content-type') || '').toLowerCase();
-
-    let files: any[] = [];
-    let titles: string[] = [];
-    let descriptions: string[] = [];
-
-    if (contentType.includes('application/json')) {
-      const body = await request.json();
-      if (!body.images || !Array.isArray(body.images)) {
-        throw new Error('Invalid JSON payload: images array required');
-      }
-
-      files = body.images.map((img: any) => {
-        if (!img.data) throw new Error('Each image must include base64 data');
-        const buffer = Buffer.from(img.data, 'base64');
-        return {
-          name: img.filename || 'image.jpg',
-          arrayBuffer: async () => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
-        } as any;
-      });
-      titles = Array.isArray(body.titles) ? body.titles : files.map((f) => f.name);
-      descriptions = Array.isArray(body.descriptions) ? body.descriptions : files.map(() => '');
-    } else {
-      const formData = await request.formData();
-      files = formData.getAll('images') as File[];
-      titles = formData.getAll('titles') as string[];
-      descriptions = formData.getAll('descriptions') as string[];
+    if (Number(request.headers.get('content-length')) > UPLOAD_CONFIG.MAX_BODY_BYTES) {
+      throw new PayloadTooLargeError('La subida es demasiado grande');
     }
 
-    // Validar entrada (si se reciben objetos tipo File desde formData)
-    try {
-      if (Array.isArray(files) && files.length > 0 && files.every((f) => typeof (f as any).arrayBuffer === 'function')) {
-      } else {
-        throw new Error('No se recibieron archivos válidos');
-      }
-    } catch (err) {
-      throw err;
+    const files = await readFiles(request);
+    if (files.length === 0) {
+      throw new ValidationError('No se recibieron imágenes');
+    }
+    if (files.length > UPLOAD_CONFIG.MAX_FILES) {
+      throw new PayloadTooLargeError(`Puedes subir como máximo ${UPLOAD_CONFIG.MAX_FILES} imágenes a la vez`);
     }
 
     // Obtener servicios
@@ -60,29 +76,33 @@ export const POST: APIRoute = async ({ request }) => {
 
     logger.info('Carga en procesamiento', { fileCount: files.length });
 
-    // Procesar todas las imágenes en paralelo con caching de predicciones
+    // Validar todo antes de gastar cuota de la IA
+    await mapWithConcurrency(files, UPLOAD_CONFIG.CONCURRENCY, async ({ data }) => {
+      if (data.length > UPLOAD_CONFIG.MAX_FILE_BYTES) {
+        throw new PayloadTooLargeError(`Cada imagen puede ocupar como máximo ${UPLOAD_CONFIG.MAX_FILE_BYTES / 1024 / 1024} MB`);
+      }
+      await imageService.validateImage(data);
+    });
+    container.analysisLimiter.consume(locals.auth().userId ?? 'anonymous', files.length);
+
+    // Procesar con concurrencia acotada y caché de predicciones
     const predictionCache = container.predictionCache;
-    const processedImages = await Promise.all(
-      files.map(async (file, i) => {
-        const title = titles[i] || file.name;
-        const description = descriptions[i] || '';
-        const buffer = await file.arrayBuffer();
-        const imageData = await imageService.processForStorage(buffer);
-        const hash = await imageService.computeHash(imageData);
+    const processedImages = await mapWithConcurrency(files, UPLOAD_CONFIG.CONCURRENCY, async ({ data, title, description }, index) => {
+      const imageData = await imageService.processForStorage(data);
+      const hash = await imageService.computeHash(imageData);
 
-        // Revisar caché por hash antes de llamar al servicio ML
-        let aiInfo: any = predictionCache.get(hash);
-        if (!aiInfo) {
-          aiInfo = await analysisService.analyzeCoinImage(imageData);
-          // Guardar en caché (valor completo de aiInfo)
-          predictionCache.set(hash, aiInfo);
-        }
+      // Revisar caché por hash antes de llamar a la IA
+      let aiInfo: any = predictionCache.get(hash);
+      if (!aiInfo) {
+        const analysisImage = await imageService.processForAnalysis(data);
+        aiInfo = await analysisService.analyzeCoinImage(analysisImage, data.length);
+        predictionCache.set(hash, aiInfo);
+      }
 
-        const thumbnail = await imageService.createThumbnail(imageData);
+      const thumbnail = await imageService.createThumbnail(imageData);
 
-        return { file, imageData, hash, aiInfo, title, description, thumbnail, index: i };
-      })
-    );
+      return { imageData, hash, aiInfo, title, description, thumbnail, index };
+    });
 
     const imageHashes = processedImages.map((img, index) => ({ index, hash: img.hash }));
     const batchDuplicates = comparisonService.findBatchDuplicates(imageHashes);
@@ -94,7 +114,8 @@ export const POST: APIRoute = async ({ request }) => {
         ...processedImages[dup.primaryIndex].aiInfo
       },
       duplicateId: dup.duplicateIndex,
-      distance: dup.distance
+      distance: dup.distance,
+      image: processedImages[dup.duplicateIndex].thumbnail
     }));
 
     const processedSet = new Set(batchDuplicates.map(d => d.duplicateIndex));

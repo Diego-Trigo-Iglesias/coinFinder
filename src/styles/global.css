@@ -140,11 +140,3 @@ main {
     border-width: 2px;
   }
 }
-
-/* Optimizaciones para dark mode */
-@media (prefers-color-scheme: dark) {
-  body {
-    background-color: #1f2937;
-    color: #f3f4f6;
-  }
-}

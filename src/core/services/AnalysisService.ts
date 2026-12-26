@@ -1,5 +1,5 @@
 import type { AnalysisResult } from "../domain/models/Analysis";
-import { IMAGE_CONFIG } from "../../config/constants";
+import { IMAGE_CONFIG, VALIDATION_CONFIG } from "../../config/constants";
 import { logger } from "../../utils/logger/Logger";
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
@@ -17,10 +17,13 @@ export class AnalysisService {
   /**
    * Analiza una imagen de moneda. Prioridad: Gemini si hay clave, si no OpenAI.
    */
-  async analyzeCoinImage(imageBuffer: Buffer): Promise<AnalysisResult> {
-    if (imageBuffer.length < IMAGE_CONFIG.MIN_FILE_SIZE) {
+  async analyzeCoinImage(
+    imageBuffer: Buffer,
+    originalSize = imageBuffer.length,
+  ): Promise<AnalysisResult> {
+    if (originalSize < IMAGE_CONFIG.MIN_FILE_SIZE) {
       logger.warn("Imagen demasiado pequeña para análisis", {
-        size: imageBuffer.length,
+        size: originalSize,
       });
       return this.getTooSmallAnalysis();
     }
@@ -103,34 +106,7 @@ export class AnalysisService {
       return this.getDefaultAnalysis();
     }
 
-    const rarity =
-      typeof parsed.rarity === "number"
-        ? Math.min(Math.max(parsed.rarity, 0), 5)
-        : 2;
-    const confidence =
-      typeof parsed.confidence === "number"
-        ? Math.min(Math.max(parsed.confidence, 0), 100)
-        : undefined;
-
-    return {
-      description: parsed.coinType || "Moneda",
-      text:
-        parsed.text ||
-        `Predicción: ${parsed.coinType || "desconocida"} (confianza ${
-          confidence ?? "n/a"
-        })`,
-      year: parsed.year ? String(parsed.year) : undefined,
-      coinType: parsed.coinType,
-      mint: parsed.mint,
-      value: parsed.value,
-      country: parsed.country,
-      denomination: parsed.denomination,
-      rarity,
-      confidence,
-      suggestions: Array.isArray(parsed.suggestions)
-        ? parsed.suggestions.map((s: any) => String(s))
-        : [],
-    };
+    return this.toAnalysisResult(parsed);
   }
 
   /**
@@ -163,10 +139,12 @@ export class AnalysisService {
       },
     };
 
-    const res = await fetch(`${GEMINI_API_URL}?key=${GEMINI_API_KEY}`, {
+    const res = await fetch(GEMINI_API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        // En cabecera, para que la clave no aparezca en URLs ni en logs
+        "x-goog-api-key": GEMINI_API_KEY ?? "",
       },
       body: JSON.stringify(body),
     });
@@ -186,38 +164,50 @@ export class AnalysisService {
 
     let parsed: any;
     try {
-      parsed = JSON.parse(content);
+      // Gemini suele envolver el JSON en un bloque de código Markdown
+      parsed = JSON.parse(
+        String(content).trim().replace(/^```(?:json)?\s*|\s*```$/g, ""),
+      );
     } catch (err) {
       logger.error("No se pudo parsear JSON de Gemini", { err, content });
       return this.getDefaultAnalysis();
     }
 
-    const rarity =
-      typeof parsed.rarity === "number"
-        ? Math.min(Math.max(parsed.rarity, 0), 5)
-        : 2;
-    const confidence =
-      typeof parsed.confidence === "number"
-        ? Math.min(Math.max(parsed.confidence, 0), 100)
-        : undefined;
+    return this.toAnalysisResult(parsed);
+  }
+
+  /**
+   * Convertir la respuesta de la IA, que no es de fiar, en datos acotados.
+   */
+  private toAnalysisResult(parsed: any): AnalysisResult {
+    const clamp = (value: unknown, max: number) =>
+      typeof value === "number" ? Math.min(Math.max(value, 0), max) : undefined;
+    const text = (value: unknown) =>
+      value === null || value === undefined || typeof value === "object"
+        ? undefined
+        : String(value).trim().slice(0, VALIDATION_CONFIG.MAX_FIELD_LENGTH) ||
+          undefined;
+
+    const coinType = text(parsed?.coinType);
+    const confidence = clamp(parsed?.confidence, 100);
 
     return {
-      description: parsed.coinType || "Moneda",
+      description: coinType || "Moneda",
       text:
-        parsed.text ||
-        `Predicción: ${parsed.coinType || "desconocida"} (confianza ${
+        text(parsed?.text) ||
+        `Predicción: ${coinType || "desconocida"} (confianza ${
           confidence ?? "n/a"
         })`,
-      year: parsed.year ? String(parsed.year) : undefined,
-      coinType: parsed.coinType,
-      mint: parsed.mint,
-      value: parsed.value,
-      country: parsed.country,
-      denomination: parsed.denomination,
-      rarity,
+      year: text(parsed?.year),
+      coinType,
+      mint: text(parsed?.mint),
+      value: text(parsed?.value),
+      country: text(parsed?.country),
+      denomination: text(parsed?.denomination),
+      rarity: clamp(parsed?.rarity, 5) ?? 2,
       confidence,
-      suggestions: Array.isArray(parsed.suggestions)
-        ? parsed.suggestions.map((s: any) => String(s))
+      suggestions: Array.isArray(parsed?.suggestions)
+        ? parsed.suggestions.slice(0, 10).map((s: unknown) => String(s))
         : [],
     };
   }

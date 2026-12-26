@@ -31,8 +31,24 @@ export const IMAGE_CONFIG = {
   THUMBNAIL_QUALITY: 50,
   STORAGE_SIZE: 300,
   STORAGE_QUALITY: 70,
-  MIN_FILE_SIZE: 30000, // 30KB - tamaño mínimo para ser considerado una foto real
+  ANALYSIS_SIZE: 1024, // La IA necesita más detalle que la copia guardada
+  ANALYSIS_QUALITY: 85,
+  MIN_FILE_SIZE: 30000, // 30KB - tamaño mínimo del archivo original para ser considerado una foto real
   JPEG_PROGRESSIVE: true,
+} as const;
+
+/**
+ * Límites de /api/upload y /api/save-coin
+ */
+export const UPLOAD_CONFIG = {
+  MAX_FILES: 10,
+  MAX_FILE_BYTES: 10 * 1024 * 1024,
+  MAX_BODY_BYTES: 50 * 1024 * 1024,
+  MAX_STORED_IMAGE_BYTES: 1024 * 1024,
+  ALLOWED_FORMATS: ["jpeg", "png", "webp", "gif", "heif", "tiff"], // "heif" incluye AVIF
+  CONCURRENCY: 3,
+  RATE_LIMIT_IMAGES: 30,
+  RATE_LIMIT_WINDOW_MS: 10 * 60 * 1000,
 } as const;
 
 /**
@@ -40,10 +56,9 @@ export const IMAGE_CONFIG = {
  * Usando hash perceptual (dHash) - hash de 64 bits donde la distancia indica similitud visual
  */
 export const COMPARISON_CONFIG = {
-  // Umbrales de distancia de Hamming para hash perceptual de 64 bits
+  // Bits distintos de 64. Dos imágenes sin relación rondan los 32.
   HAMMING_THRESHOLD_BATCH_DUPLICATE: 8, // Muy similar (mismo lote, probablemente misma foto)
   HAMMING_THRESHOLD_EXACT: 12, // Misma moneda, ángulo/luz similar
-  HAMMING_THRESHOLD_SIMILAR: 18, // Misma moneda, condiciones diferentes
   HAMMING_THRESHOLD_LOOSE: 24, // Posiblemente misma moneda con coincidencia de metadatos
 
   // Pesos de puntuación de metadatos
@@ -65,6 +80,7 @@ export const PAGINATION_CONFIG = {
 export const VALIDATION_CONFIG = {
   MAX_TITLE_LENGTH: 255,
   MAX_DESCRIPTION_LENGTH: 500,
+  MAX_FIELD_LENGTH: 255,
   MIN_RARITY: 1,
   MAX_RARITY: 5,
 } as const;
