@@ -146,6 +146,10 @@ checkCameraAvailability();
 		const target = e.target as HTMLInputElement;
 		const files = target.files;
 		if (!files || files.length === 0 || !imageDetails) return;
+		// Se analiza lo que se ve: la selección nueva descarta la del otro campo
+		for (const input of [cameraInput, galleryInput]) {
+			if (input && input !== target) input.value = '';
+		}
 
 		imageDetails.innerHTML = '';
 		for (let i = 0; i < files.length; i++) {

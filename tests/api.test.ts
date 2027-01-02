@@ -216,4 +216,17 @@ describe("subir imágenes", () => {
     }
     expect((await call(upload, { locals, request: body(batch) })).status).toBe(429);
   });
+
+  it("aplica un tope diario por usuario que sobrevive a la instancia", async () => {
+    for (let i = 0; i < 5; i++) await container.dailyQuota.consume("diario", 10);
+    await expect(container.dailyQuota.consume("diario", 1)).rejects.toMatchObject({ statusCode: 429 });
+    await container.dailyQuota.consume("vecino", 10);
+  });
+
+  it("no guarda más monedas que el máximo por usuario", async () => {
+    vi.spyOn(container.coinRepository, "count").mockResolvedValue(500);
+    const response = await save(10);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatch(/máximo de 500/);
+  });
 });

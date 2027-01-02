@@ -49,6 +49,8 @@ export const UPLOAD_CONFIG = {
   CONCURRENCY: 3,
   RATE_LIMIT_IMAGES: 30,
   RATE_LIMIT_WINDOW_MS: 10 * 60 * 1000,
+  DAILY_IMAGES: 50, // Imágenes analizadas por usuario y día (UTC)
+  MAX_COINS_PER_USER: 500,
 } as const;
 
 /**

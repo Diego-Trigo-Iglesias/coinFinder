@@ -66,6 +66,12 @@ export async function initializeSchema(client: Client): Promise<void> {
         results TEXT NOT NULL,
         date_uploaded DATETIME DEFAULT CURRENT_TIMESTAMP
       )`,
+      `CREATE TABLE IF NOT EXISTS ai_usage (
+        user_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        images INTEGER NOT NULL,
+        PRIMARY KEY (user_id, day)
+      )`,
       "CREATE INDEX IF NOT EXISTS idx_coins_year ON coins(year)",
       "CREATE INDEX IF NOT EXISTS idx_coins_coin_type ON coins(coin_type)",
       "CREATE INDEX IF NOT EXISTS idx_coins_country ON coins(country)",

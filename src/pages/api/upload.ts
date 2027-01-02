@@ -86,6 +86,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       await imageService.validateImage(data);
     });
     container.analysisLimiter.consume(userId, files.length);
+    await container.dailyQuota.consume(userId, files.length);
 
     // Procesar con concurrencia acotada y caché de predicciones
     const predictionCache = container.predictionCache;
