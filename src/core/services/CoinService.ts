@@ -15,6 +15,7 @@ import {
   validateDescription,
   validateRarity,
 } from "../../utils/validation/CoinValidator";
+import { UPLOAD_CONFIG } from "../../config/constants";
 import { logger } from "../../utils/logger/Logger";
 
 //Servicio para lógica de negocio de monedas
@@ -36,6 +37,11 @@ export class CoinService {
 
     if (await this.coinRepository.findByHash(userId, validatedData.hash)) {
       throw new ConflictError(DUPLICATE_COIN_MESSAGE);
+    }
+    if ((await this.coinRepository.count(userId)) >= UPLOAD_CONFIG.MAX_COINS_PER_USER) {
+      throw new ConflictError(
+        `Tu colección ha llegado al máximo de ${UPLOAD_CONFIG.MAX_COINS_PER_USER} monedas. Borra alguna para guardar más.`,
+      );
     }
 
     logger.info("Creando moneda", { name: validatedData.name });

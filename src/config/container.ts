@@ -7,6 +7,7 @@ import { ImageService } from "../core/services/ImageService";
 import { AnalysisService } from "../core/services/AnalysisService";
 import { ComparisonService } from "../core/services/ComparisonService";
 import { RateLimiter } from "../utils/RateLimiter";
+import { DailyQuota } from "../utils/DailyQuota";
 import { CACHE_CONFIG, UPLOAD_CONFIG } from "../config/constants";
 import type { Coin } from "../core/domain/models/Coin";
 
@@ -81,6 +82,10 @@ class Container {
       );
     }
     return this._analysisLimiter;
+  }
+
+  get dailyQuota(): DailyQuota {
+    return new DailyQuota(this.database, UPLOAD_CONFIG.DAILY_IMAGES);
   }
 
   get coinRepository(): CoinRepository {
